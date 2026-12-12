@@ -3,11 +3,13 @@
 layout(location = 0) in vec3 vWorldPos;
 layout(location = 1) in vec3 vNormal;
 layout(location = 2) in vec2 vUV;
+layout(location = 3) in vec4 vLightSpacePos;
 layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 0, std140) uniform SceneUniforms {
     mat4 view;
     mat4 proj;
+    mat4 lightSpaceMatrix;
     vec4 cameraPos;
     vec4 ambient;
     ivec4 lightCounts;
@@ -21,8 +23,8 @@ layout(set = 0, binding = 3, std140) uniform DirectionalLight {
 struct PointLight { vec4 position; vec4 color; };
 struct SpotLight  { vec4 position; vec4 direction; vec4 color; vec4 params; };
 
-layout(set = 0, binding = 1, std430) buffer PointLights { PointLight points[]; } pointLights;
-layout(set = 0, binding = 2, std430) buffer SpotLights  { SpotLight  spots[];  } spotLights;
+layout(set = 0, binding = 1, std430) readonly buffer PointLights { PointLight points[]; } pointLights;
+layout(set = 0, binding = 2, std430) readonly buffer SpotLights  { SpotLight  spots[];  } spotLights;
 
 layout(set = 1, binding = 0, std140) uniform ModelData {
     mat4 model;
@@ -32,6 +34,7 @@ layout(set = 1, binding = 0, std140) uniform ModelData {
 } model;
 
 layout(set = 1, binding = 1) uniform sampler2D albedoTex;
+layout(set = 0, binding = 4) uniform sampler2DShadow shadowMap;
 
 layout(push_constant) uniform PushConstants {
     int useTrippySampling;
@@ -48,6 +51,30 @@ vec3 blinnPhong(vec3 N, vec3 V, vec3 L, vec3 lightColor, float intensity, float 
     vec3 specular = spec * lightColor * intensity * specCol;
 
     return (diffuse + specular) * attenuation;
+}
+
+float computeShadow(vec3 N, vec3 L) {
+    vec3 projCoords = vLightSpacePos.xyz / vLightSpacePos.w;
+    projCoords = projCoords * 0.5 + 0.5;
+
+    if (projCoords.x < 0.0 || projCoords.x > 1.0 ||
+        projCoords.y < 0.0 || projCoords.y > 1.0 ||
+        projCoords.z > 1.0) {
+        return 1.0;
+    }
+
+    float bias = max(model.params.y * (1.0 - dot(N, L)), 0.005);
+
+    vec2 texelSize = 1.0 / vec2(textureSize(shadowMap, 0));
+    float shadow = 0.0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            vec2 offset = vec2(x, y) * texelSize;
+            shadow += texture(shadowMap,
+                vec3(projCoords.xy + offset, projCoords.z - bias));
+        }
+    }
+    return shadow / 9.0;
 }
 
 void main() {
@@ -72,7 +99,8 @@ void main() {
 
     {
         vec3 L = normalize(-dirLight.direction.xyz);
-        result += blinnPhong(N, V, L, dirLight.color.rgb, dirLight.direction.w, 1.0, albedo, model.specColor.rgb);
+        float shadow = computeShadow(N, L);
+        result += shadow * blinnPhong(N, V, L, dirLight.color.rgb, dirLight.direction.w, 1.0, albedo, model.specColor.rgb);
     }
 
     for (int i = 0; i < scene.lightCounts.x; ++i) {

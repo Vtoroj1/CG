@@ -389,7 +389,7 @@ Context context;
 bool initialize(GLFWwindow* const window) {
 	vkb::InstanceBuilder ib;
 
-	auto ibr = ib.require_api_version(VK_MAKE_VERSION(1, 1, 0))
+	auto ibr = ib.require_api_version(VK_MAKE_VERSION(1, 3, 0))
 				 .request_validation_layers()
 				 .build();
 
@@ -407,8 +407,8 @@ bool initialize(GLFWwindow* const window) {
 	vkb::PhysicalDeviceSelector pds(vkb_instance, vk_surface);
 
 	auto pds_result = pds.prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
-						 .require_present()
-						 .select();
+                     .require_present()
+                     .select();
 	if (!pds_result) {
 		std::cerr << pds_result.error().message() << '\n';
 		return false;
@@ -422,8 +422,13 @@ bool initialize(GLFWwindow* const window) {
 		return false;
 	}
 
-	vkb::DeviceBuilder db(vkb_physical_device);
+	VkPhysicalDeviceDynamicRenderingFeatures dynRenderFeatures{
+    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES,
+    .dynamicRendering = VK_TRUE,
+	};
 
+	vkb::DeviceBuilder db(vkb_physical_device);
+	db.add_pNext(&dynRenderFeatures);
 	auto db_result = db.build();
 	if (!db_result) {
 		std::cerr << db_result.error().message() << '\n';
